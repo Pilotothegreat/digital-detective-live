@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>تحدي المحقق الرقمي — النسخة التفاعلية المباشرة</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"IBM Plex Sans Arabic"', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            ink: '#0F172A',
+            muted: '#475569',
+            surface: '#F8FAFC',
+            line: '#E2E8F0',
+            accent: '#2563EB',
+            danger: '#DC2626',
+            safe: '#059669',
+            warn: '#D97706',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .flat-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+    }
+    .clue-highlight {
+      outline: 2px solid #DC2626;
+      outline-offset: 2px;
+      background-color: #FEF2F2 !important;
+      border-radius: 8px;
+      transition: all 0.2s ease;
+    }
+    .clue-picked {
+      outline: 2px solid #2563EB;
+      outline-offset: 2px;
+      background-color: #EFF6FF !important;
+      border-radius: 8px;
+    }
+    .clue-highlight-inline {
+      background-color: #FEE2E2;
+      color: #991B1B;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border-bottom: 2px solid #DC2626;
+      font-weight: 600;
+    }
+    .ltr-text { direction: ltr; unicode-bidi: isolate; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .stage-enter { animation: fadeSlide 0.2s ease-out; }
+    #qrBox img, #qrBox canvas, #qrModalBox img, #qrModalBox canvas { margin: 0 auto; border-radius: 10px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- App Root -->
+  <div id="app" class="flex-1 flex flex-col"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-ink text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl opacity-0 pointer-events-none transition-opacity duration-200 flex items-center gap-2 max-w-[90vw]">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toastText">تم</span>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. CHALLENGE DATA & CRYPTO HELPERS
+    // =========================================================
+    const caesarShift = (text, shift) => {
+      const s = ((shift % 26) + 26) % 26;
+      return text.replace(/[A-Z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 65 + s) % 26) + 65));
+    };
+
+    const STAGE3_BASE64_PLAIN = 'FLAG{OMAN_DETECTIVE_2026}';
+    const STAGE3_BASE64_CIPHER = btoa(STAGE3_BASE64_PLAIN);
+    const STAGE3_CAESAR_PLAIN = 'NEVER CLICK UNKNOWN LINKS';
+    const STAGE3_CAESAR_SHIFT = 3;
+    const STAGE3_CAESAR_CIPHER = caesarShift(STAGE3_CAESAR_PLAIN, STAGE3_CAESAR_SHIFT);
+
+    const DEFAULT_TEAMS = ['فريق الصقور', 'فريق الحماة', 'فريق النجوم', 'فريق الأبطال'];
+
+    const STAGES = [
+      { id: 'intro', short: 'اللوبي', title: 'انضمام الفرق والاستعداد', duration: 10 },
+      { id: 'stage1', short: '1. الحساب الوهمي', title: 'المرحلة 1: كشف الحساب الوهمي', duration: 15 },
+      { id: 'stage2', short: '2. رسالة الاحتيال', title: 'المرحلة 2: تحليل رسالة الاحتيال', duration: 15 },
+      { id: 'stage3', short: '3. لغز التشفير', title: 'المرحلة 3: لغز التشفير البسيط', duration: 15 },
+      { id: 'stage4', short: '4. الطوارئ', title: 'المرحلة 4: سيناريو الطوارئ', duration: 15 },
+      { id: 'closing', short: 'التتويج', title: 'النتائج النهائية والتكريم', duration: 20 }
+    ];
+
+    const STAGE1_CLUES = [
+      { id: 'c1', target: 'profile-handle', short: 'اسم المستخدم وشارة التوثيق المزيفة', desc: 'استخدام أرقام عشوائية (@oman_prize_win_2026) مع إيموجي ✓ داخل الاسم للتمويه.' },
+      { id: 'c2', target: 'profile-date', short: 'تناقض تاريخ الإنشاء وتغيير الاسم', desc: 'يدّعي أنه رسمي منذ 2019 بينما أُنشئ قبل 4 أيام فقط وتم تغيير اسمه 3 مرات.' },
+      { id: 'c3', target: 'profile-ratio', short: 'متابعون وهميون وتفاعل ضعيف جداً', desc: '52.4K متابع لكن 11 إعجاباً فقط وتعليقات مكررة من حسابات بوتات.' },
+      { id: 'c4', target: 'profile-bio-link', short: 'رابط مختصر وطلب بيانات بنكية وOTP', desc: 'رابط bit.ly مشبوه مع طلب رقم البطاقة ورمز التحقق خلال 10 دقائق.' },
+      { id: 'c5', target: 'profile-post', short: 'عرض خيالي واستعجال عاطفي', desc: 'وعود بجوائز فورية (آيفون 16 + 500 ر.ع) مع ضغط زمني شديد.' }
+    ];
+
+    const STAGE2_CASES = {
+      whatsapp: {
+        label: 'رسالة واتساب (توصيل)',
+        clues: [
+          { id: 'w1', target: 'wa-sender', short: 'رقم دولي غريب (+234)', desc: 'قادمة من رقم دولي غير مسجل وليس حساب شركة توصيل محلية موثق.' },
+          { id: 'w2', target: 'wa-greeting', short: 'تحية عامة بدون اسم أو رقم طلب', desc: 'يخاطبك بـ "عزيزي العميل" دون ذكر اسمك أو رقم شحنتك الفعلي.' },
+          { id: 'w3', target: 'wa-urgency', short: 'تهديد بإلغاء الشحنة خلال ساعتين', desc: 'استعجال مقصود لدفعك للضغط فوراً دون تفكير.' },
+          { id: 'w4', target: 'wa-link', short: 'نطاق مزيف (omanp0st-track.xyz)', desc: 'استبدال حرف O بصفر 0 وامتداد .xyz غير رسمي.' },
+          { id: 'w5', target: 'wa-fee', short: 'طلب 0.500 ر.ع ورمز OTP', desc: 'فخ الرسوم الرمزية لسرقة بيانات البطاقة البنكية.' }
+        ]
+      },
+      email: {
+        label: 'إيميل رسمي مزيف (بنك)',
+        clues: [
+          { id: 'e1', target: 'em-from', short: 'نطاق المرسل مزيف (.co)', desc: 'العنوان security@bank-om-verify.co لا يتبع النطاق الرسمي للبنك.' },
+          { id: 'e2', target: 'em-urgency', short: 'تهديد بتجميد الحساب خلال 60 دقيقة', desc: 'خلق ذعر مصطنع لتعطيل التفكير النقدي.' },
+          { id: 'e3', target: 'em-typo', short: 'أخطاء إملائية وصياغة ركيكة', desc: 'عبارة "تحديث بيناتك الفوري" تكشف التزوير والترجمة الآلية.' },
+          { id: 'e4', target: 'em-link', short: 'رابط غير مشفر (.ru)', desc: 'زر التحديث يوجّه إلى http://verify-om-login.ru بدون HTTPS.' },
+          { id: 'e5', target: 'em-attach', short: 'مرفق مضغوط مشبوه (.zip)', desc: 'ملف Update_Account_Form.zip غير متوقع وغالباً يحوي برمجية خبيثة.' }
+        ]
+      }
+    };
+
+    const STAGE4_ACTIONS = [
+      { id: 'a1', text: 'تغيير كلمة المرور فوراً إلى "جملة سرية" قوية ومختلفة', correctOrder: 1, reason: 'إغلاق الباب أمام المخترق بكلمة مرور جديدة هو الأولوية الأولى.' },
+      { id: 'a2', text: 'تسجيل الخروج من جميع الأجهزة والجلسات النشطة (Log out all)', correctOrder: 2, reason: 'لطرد المخترق من الجلسة المفتوحة حالياً فوراً.' },
+      { id: 'a3', text: 'تفعيل أو مراجعة التحقق بخطوتين (2FA) وبيانات الاسترداد', correctOrder: 3, reason: 'لضمان عدم عودة المخترق والتأكد أنه لم يضف رقمه أو بريده.' },
+      { id: 'a4', text: 'الرد على رسالة المخترق وتهديده بإبلاغ الشرطة', correctOrder: null, reason: 'تضييع وقت ثمين قد يدفعه لتخريب الحساب أسرع.' },
+      { id: 'a5', text: 'إغلاق الهاتف والانتظار حتى الصباح لمعرفة ما سيحدث', correctOrder: null, reason: 'التأخير يمنحه وقتاً كافياً لتغيير الإيميل الأساسي وسرقة الحساب.' },
+      { id: 'a6', text: 'نشر منشور عام يطلب من الأصدقاء تجاهل الحساب', correctOrder: null, reason: 'تنبيه الأصدقاء مهم لاحقاً، لكن تأمين الحساب أولاً هو الأهم.' }
+    ];
+
+    const QUICK_TOOLS = [
+      { name: 'Have I Been Pwned', desc: 'فحص تسريب الإيميل في الاختراقات', url: 'https://haveibeenpwned.com', badge: 'الورشة 1' },
+      { name: 'Google Phishing Quiz', desc: 'اختبار عملي لكشف الإيميلات المزيفة', url: 'https://phishingquiz.withgoogle.com', badge: 'الورشة 2' },
+      { name: 'VirusTotal', desc: 'فحص الروابط والملفات المشبوهة مجاناً', url: 'https://www.virustotal.com', badge: 'الورشة 3' },
+      { name: 'CyberChef', desc: 'فك التشفير (Base64 وشفرة قيصر)', url: 'https://gchq.github.io/CyberChef/', badge: 'الورشة 4' }
+    ];
+
+    // =========================================================
+    // 2. STATE & REAL-TIME SYNC ENGINE (MQTT WSS + BroadcastChannel)
+    // =========================================================
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialRoomParam = (urlParams.get('room') || '').trim().toUpperCase();
+
+    const state = {
+      role: initialRoomParam ? 'join' : 'landing', // 'landing' | 'join' | 'host' | 'player'
+      roomCode: initialRoomParam || '',
+      connStatus: 'offline', // 'offline' | 'connecting' | 'live' | 'local'
+      // Player identity
+      playerId: 'p_' + Math.random().toString(36).slice(2, 9),
+      playerName: '',
+      playerTeam: DEFAULT_TEAMS[0],
+      customTeam: '',
+      // Player local selections
+      pS1Picks: new Set(),
+      pS2Picks: { whatsapp: new Set(), email: new Set() },
+      pS3Input: '',
+      pS4Order: [],
+      pSubmittedKeys: new Set(),
+      // Shared Room State (Authoritative on Host, synced to Players)
+      room: {
+        stageIdx: 0,
+        timerSeconds: 10 * 60,
+        timerRunning: false,
+        locked: false,
+        s1Revealed: [],
+        s2Tab: 'whatsapp',
+        s2Revealed: { whatsapp: [], email: [] },
+        s3Level: 'base64',
+        s3HintLevel: 0,
+        s3ShowSolution: { base64: false, caesar: false },
+        s3CaesarSlider: 0,
+        s4Revealed: false,
+        teams: DEFAULT_TEAMS.map((name, i) => ({ id: 't' + (i + 1), name, score: 0, members: [] })),
+        feed: [],
+        awardedKeys: [] // prevent duplicate team points for same clue/puzzle
+      },
+      // Host UI helpers
+      hostShowFeed: true,
+      hostShowQrModal: false,
+      customBaseUrl: '',
+      soundEnabled: true,
+      timerInterval: null
+    };
+
+    let mqttClient = null;
+    let bcChannel = null;
+    let brokerIdx = 0;
+    const BROKERS = [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt'
+    ];
+
+    function topicState(code) { return `ddc_oman_2026/${code}/state`; }
+    function topicEvent(code) { return `ddc_oman_2026/${code}/events`; }
+
+    function connectTransport(code, isHost) {
+      disconnectTransport();
+      state.roomCode = code.toUpperCase();
+      state.connStatus = 'connecting';
+      updateConnBadge();
+
+      // 1. Local BroadcastChannel (works instantly across tabs on same device)
+      try {
+        bcChannel = new BroadcastChannel(`ddc_room_${state.roomCode}`);
+        bcChannel.onmessage = (ev) => handleIncomingMessage(ev.data, isHost);
+      } catch (e) {}
+
+      // 2. Live Internet MQTT over WSS (works across phones/laptops globally on GitHub Pages)
+      if (typeof mqtt !== 'undefined') {
+        tryConnectMqtt(isHost);
+      } else {
+        state.connStatus = 'local';
+        updateConnBadge();
+      }
+    }
+
+    function tryConnectMqtt(isHost) {
+      const url = BROKERS[brokerIdx % BROKERS.length];
+      try {
+        mqttClient = mqtt.connect(url, {
+          clientId: `ddc_${isHost ? 'host' : 'pl'}_${Math.random().toString(16).slice(2, 10)}`,
+          clean: true,
+          connectTimeout: 4500,
+          reconnectPeriod: 3000
+        });
+
+        const fallbackTimer = setTimeout(() => {
+          if (state.connStatus !== 'live') {
+            brokerIdx += 1;
+            if (brokerIdx < BROKERS.length) {
+              try { mqttClient.end(true); } catch (e) {}
+              tryConnectMqtt(isHost);
+            } else {
+              state.connStatus = 'local';
+              updateConnBadge();
+            }
+          }
+        }, 5000);
+
+        mqttClient.on('connect', () => {
+          clearTimeout(fallbackTimer);
+          state.connStatus = 'live';
+          updateConnBadge();
+          if (isHost) {
+            mqttClient.subscribe(topicEvent(state.roomCode));
+            broadcastState();
+          } else {
+            mqttClient.subscribe(topicState(state.roomCode));
+            sendPlayerEvent({ type: 'join', playerId: state.playerId, name: state.playerName, teamName: state.playerTeam });
+          }
+        });
+
+        mqttClient.on('message', (topic, payload) => {
+          try {
+            const data = JSON.parse(payload.toString());
+            handleIncomingMessage(data, isHost);
+          } catch (e) {}
+        });
+
+        mqttClient.on('error', () => {
+          if (state.connStatus === 'connecting') {
+            state.connStatus = 'local';
+            updateConnBadge();
+          }
+        });
+      } catch (e) {
+        state.connStatus = 'local';
+        updateConnBadge();
+      }
+    }
+
+    function disconnectTransport() {
+      if (mqttClient) { try { mqttClient.end(true); } catch (e) {} mqttClient = null; }
+      if (bcChannel) { try { bcChannel.close(); } catch (e) {} bcChannel = null; }
+    }
+
+    function broadcastState() {
+      if (state.role !== 'host') return;
+      const packet = { kind: 'state', room: state.room };
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topicState(state.roomCode), JSON.stringify(packet), { retain: true, qos: 0 });
+      }
+      if (bcChannel) {
+        try { bcChannel.postMessage(packet); } catch (e) {}
+      }
+    }
+
+    function sendPlayerEvent(ev) {
+      const packet = { kind: 'event', ev };
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topicEvent(state.roomCode), JSON.stringify(packet), { qos: 0 });
+      }
+      if (bcChannel) {
+        try { bcChannel.postMessage(packet); } catch (e) {}
+      }
+    }
+
+    function handleIncomingMessage(packet, isHost) {
+      if (!packet) return;
+      if (!isHost && packet.kind === 'state' && packet.room) {
+        const prevStage = state.room.stageIdx;
+        state.room = packet.room;
+        if (prevStage !== state.room.stageIdx) {
+          showToast(`انتقل المقدم إلى: ${STAGES[state.room.stageIdx].short}`);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        render();
+      } else if (isHost && packet.kind === 'event' && packet.ev) {
+        processHostEvent(packet.ev);
+      }
+    }
+
+    // =========================================================
+    // 3. HOST AUTHORITATIVE EVENT PROCESSOR
+    // =========================================================
+    function ensureTeam(teamName) {
+      const clean = teamName.trim().slice(0, 28) || 'فريق بدون اسم';
+      let t = state.room.teams.find(x => x.name === clean);
+      if (!t) {
+        t = { id: 't_' + Date.now() + Math.random().toString(16).slice(2, 5), name: clean, score: 0, members: [] };
+        state.room.teams.push(t);
+      }
+      return t;
+    }
+
+    function pushFeed(text, tone = 'info') {
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      state.room.feed.unshift({ id: Date.now() + Math.random(), text, tone, time });
+      if (state.room.feed.length > 35) state.room.feed.pop();
+    }
+
+    function processHostEvent(ev) {
+      const team = ensureTeam(ev.teamName || DEFAULT_TEAMS[0]);
+
+      if (ev.type === 'join') {
+        if (ev.name && !team.members.includes(ev.name)) {
+          team.members.push(ev.name);
+          pushFeed(`انضم ${ev.name} إلى ${team.name}`, 'join');
+        }
+        broadcastState();
+        render();
+        return;
+      }
+
+      if (state.room.locked) return;
+
+      if (ev.type === 'clue_pick') {
+        const key = `${team.name}::${ev.stageId}::${ev.clueId}`;
+        if (state.room.awardedKeys.includes(key)) return;
+        state.room.awardedKeys.push(key);
+        const isFirstEver = !state.room.awardedKeys.some(k => k.endsWith(`::${ev.stageId}::${ev.clueId}`) && k !== key);
+        const pts = isFirstEver ? 15 : 10;
+        team.score += pts;
+        pushFeed(`${ev.name} (${team.name}) اكتشف: ${ev.label} (+${pts}${isFirstEver ? ' أسرع فريق!' : ''})`, 'score');
+        broadcastState();
+        render();
+        return;
+      }
+
+      if (ev.type === 'cipher_solve') {
+        const key = `${team.name}::s3::${ev.level}`;
+        if (state.room.awardedKeys.includes(key)) return;
+        const expected = ev.level === 'base64' ? STAGE3_BASE64_PLAIN : STAGE3_CAESAR_PLAIN;
+        if ((ev.answer || '').trim().toUpperCase() === expected.toUpperCase()) {
+          const isFirst = !state.room.awardedKeys.some(k => k.endsWith(`::s3::${ev.level}`));
+          state.room.awardedKeys.push(key);
+          const pts = isFirst ? 25 : 15;
+          team.score += pts;
+          pushFeed(`🏆 ${ev.name} (${team.name}) فك شفرة ${ev.level === 'base64' ? 'Base64' : 'قيصر'}! (+${pts})`, 'win');
+          fireConfetti();
+          broadcastState();
+          render();
+        }
+        return;
+      }
+
+      if (ev.type === 's4_submit') {
+        const key = `${team.name}::s4`;
+        if (state.room.awardedKeys.includes(key)) return;
+        state.room.awardedKeys.push(key);
+        const order = Array.isArray(ev.order) ? ev.order : [];
+        let exactCount = 0;
+        order.forEach((id, idx) => {
+          const item = STAGE4_ACTIONS.find(a => a.id === id);
+          if (item && item.correctOrder === idx + 1) exactCount += 1;
+        });
+        const pts = exactCount === 3 ? 25 : exactCount * 5;
+        team.score += pts;
+        pushFeed(
+          exactCount === 3
+            ? `🚨 ${ev.name} (${team.name}) رتّب خطوات الطوارئ 100% بشكل صحيح! (+25)`
+            : `${ev.name} (${team.name}) أرسل خطة الطوارئ (${exactCount}/3 صحيحة، +${pts})`,
+          exactCount === 3 ? 'win' : 'score'
+        );
+        if (exactCount === 3) fireConfetti();
+        broadcastState();
+        render();
+      }
+    }
+
+    // =========================================================
+    // 4. UTILITIES (TOAST, COPY, BEEP, CONFETTI, TIMER)
+    // =========================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function copyText(text, label = 'تم النسخ') {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(label)).catch(() => fallbackCopy(text, label));
+      } else {
+        fallbackCopy(text, label);
+      }
+    }
+
+    function fallbackCopy(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast(label); } catch (e) { showToast('تعذر النسخ'); }
+      document.body.removeChild(ta);
+    }
+
+    function fireConfetti() {
+      if (typeof confetti === 'function') {
+        confetti({ particleCount: 70, spread: 65, origin: { y: 0.65 } });
+      }
+    }
+
+    function playBeep() {
+      if (!state.soundEnabled) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [0, 0.2, 0.4].forEach(d => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.frequency.value = 800;
+          gain.gain.setValueAtTime(0.14, ctx.currentTime + d);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + d + 0.16);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + d);
+          osc.stop(ctx.currentTime + d + 0.16);
+        });
+      } catch (e) {}
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function getJoinUrl() {
+      const custom = (state.customBaseUrl || '').trim();
+      if (custom) {
+        const clean = custom.split('?')[0].split('#')[0];
+        return `${clean}?room=${state.roomCode}`;
+      }
+      const base = window.location.href.split('?')[0].split('#')[0];
+      if (base.startsWith('http://') || base.startsWith('https://')) {
+        return `${base}?room=${state.roomCode}`;
+      }
+      return `رمز الغرفة: ${state.roomCode}`;
+    }
+
+    function updateConnBadge() {
+      const el = document.getElementById('connBadge');
+      if (!el) return;
+      if (state.connStatus === 'live') {
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-safe animate-pulse"></span><span>متصل مباشر</span>`;
+        el.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-safe border border-emerald-200';
+      } else if (state.connStatus === 'connecting') {
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-warn animate-pulse"></span><span>جاري الاتصال...</span>`;
+        el.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-warn border border-amber-200';
+      } else {
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span><span>وضع محلي</span>`;
+        el.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface text-muted border border-line';
+      }
+    }
+
+    // Host Timer Controls
+    function stopHostTimer() {
+      if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+      state.room.timerRunning = false;
+      broadcastState();
+      render();
+    }
+
+    function toggleHostTimer() {
+      if (state.room.timerRunning) { stopHostTimer(); return; }
+      if (state.room.timerSeconds <= 0) {
+        state.room.timerSeconds = STAGES[state.room.stageIdx].duration * 60;
+      }
+      state.room.timerRunning = true;
+      broadcastState();
+      render();
+      state.timerInterval = setInterval(() => {
+        if (state.room.timerSeconds > 0) {
+          state.room.timerSeconds -= 1;
+          const el = document.getElementById('liveTimerText');
+          if (el) el.textContent = formatTime(state.room.timerSeconds);
+          if (state.room.timerSeconds % 5 === 0 || state.room.timerSeconds <= 10) {
+            broadcastState();
+          }
+          if (state.room.timerSeconds === 0) {
+            stopHostTimer();
+            playBeep();
+            showToast('انتهى وقت المرحلة!');
+          }
+        }
+      }, 1000);
+    }
+
+    function hostGoStage(idx) {
+      if (idx < 0 || idx >= STAGES.length) return;
+      if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+      state.room.stageIdx = idx;
+      state.room.timerRunning = false;
+      state.room.timerSeconds = STAGES[idx].duration * 60;
+      state.room.locked = false;
+      broadcastState();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // =========================================================
+    // 5. VIEWS
+    // =========================================================
+    function render() {
+      const app = document.getElementById('app');
+      if (state.role === 'landing') app.innerHTML = viewLanding();
+      else if (state.role === 'join') app.innerHTML = viewJoin();
+      else if (state.role === 'host') app.innerHTML = viewHost();
+      else if (state.role === 'player') app.innerHTML = viewPlayer();
+
+      lucide.createIcons({ root: app });
+      updateConnBadge();
+
+      // Render QR codes (Lobby & Modal)
+      if (typeof QRCode !== 'undefined') {
+        const url = getJoinUrl();
+        const qrBox = document.getElementById('qrBox');
+        if (qrBox) {
+          qrBox.innerHTML = '';
+          new QRCode(qrBox, {
+            text: url,
+            width: 220,
+            height: 220,
+            colorDark: '#0F172A',
+            colorLight: '#FFFFFF',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+        const qrModalBox = document.getElementById('qrModalBox');
+        if (qrModalBox) {
+          qrModalBox.innerHTML = '';
+          new QRCode(qrModalBox, {
+            text: url,
+            width: 260,
+            height: 260,
+            colorDark: '#0F172A',
+            colorLight: '#FFFFFF',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      }
+    }
+
+    // ---------- LANDING ----------
+    function viewLanding() {
+      return `
+        <div class="flex-1 flex items-center justify-center p-4 sm:p-8">
+          <div class="max-w-3xl w-full space-y-6 stage-enter">
+            <div class="text-center space-y-3">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-accent text-xs font-semibold">
+                <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                <span>الورشة الرابعة • مسابقة جماعية مباشرة</span>
+              </div>
+              <h1 class="text-3xl sm:text-4xl font-bold text-ink tracking-tight">تحدي المحقق الرقمي</h1>
+              <p class="text-muted text-sm sm:text-base max-w-xl mx-auto">
+                اختر وضعك للدخول: أنشئ غرفة مباشرة كمقدم لعرضها على Google Meet، أو انضم كمشارك ضمن فريقك من هاتفك أو جهازك.
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <button type="button" data-role="start-host" class="flat-card p-6 sm:p-8 text-right hover:border-accent transition group space-y-4">
+                <div class="w-12 h-12 rounded-xl bg-ink text-white flex items-center justify-center">
+                  <i data-lucide="monitor-play" class="w-6 h-6"></i>
+                </div>
+                <div class="space-y-1.5">
+                  <h2 class="text-xl font-bold text-ink group-hover:text-accent transition">المقدم (لوحة التحكم المباشرة)</h2>
+                  <p class="text-xs sm:text-sm text-muted leading-relaxed">
+                    أنشئ غرفة برمز ورابط انضمام + QR Code، تحكم بالمراحل والمؤقت، وشاهد إجابات الفرق وترتيب النقاط لحظياً.
+                  </p>
+                </div>
+                <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-accent pt-1">
+                  <span>إنشاء غرفة مباشرة الآن</span>
+                  <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </div>
+              </button>
+
+              <button type="button" data-role="go-join" class="flat-card p-6 sm:p-8 text-right hover:border-accent transition group space-y-4">
+                <div class="w-12 h-12 rounded-xl bg-blue-50 border border-blue-200 text-accent flex items-center justify-center">
+                  <i data-lucide="users" class="w-6 h-6"></i>
+                </div>
+                <div class="space-y-1.5">
+                  <h2 class="text-xl font-bold text-ink group-hover:text-accent transition">مشارك (انضم لفريق)</h2>
+                  <p class="text-xs sm:text-sm text-muted leading-relaxed">
+                    أدخل رمز الغرفة الظاهر على شاشة المقدم، اختر فريقك، وشارك في كشف الأدلة وفك الشفرات مباشرة.
+                  </p>
+                </div>
+                <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-accent pt-1">
+                  <span>الدخول برمز الغرفة</span>
+                  <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------- PLAYER JOIN SCREEN ----------
+    function viewJoin() {
+      return `
+        <div class="flex-1 flex items-center justify-center p-4">
+          <div class="flat-card max-w-md w-full p-6 sm:p-8 space-y-5 stage-enter">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-lg bg-accent text-white flex items-center justify-center">
+                  <i data-lucide="shield-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h1 class="font-bold text-base text-ink">انضمام للمسابقة المباشرة</h1>
+                  <p class="text-xs text-muted">تحدي المحقق الرقمي</p>
+                </div>
+              </div>
+              <button type="button" data-role="back-landing" class="text-xs text-muted hover:text-ink">رجوع</button>
+            </div>
+
+            <form id="joinForm" class="space-y-4">
+              ${initialRoomParam && state.roomCode === initialRoomParam ? `
+                <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                  <div class="flex items-center gap-2 text-xs font-semibold text-safe">
+                    <i data-lucide="qr-code" class="w-4 h-4"></i>
+                    <span>تم مسح الكود بنجاح! الغرفة جاهزة</span>
+                  </div>
+                  <span class="font-mono text-sm font-bold text-ink bg-white px-2.5 py-0.5 rounded-lg border border-emerald-200 ltr-text">${escapeHtml(state.roomCode)}</span>
+                  <input id="joinRoomInput" type="hidden" value="${escapeHtml(state.roomCode)}" />
+                </div>
+              ` : `
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-semibold text-ink">رمز الغرفة (من شاشة المقدم)</label>
+                  <input id="joinRoomInput" type="text" required value="${escapeHtml(state.roomCode)}" placeholder="مثال: OM4821" class="w-full bg-surface border border-line rounded-xl px-4 py-2.5 text-sm font-mono uppercase tracking-widest text-center ltr-text focus:outline-none focus:border-accent" />
+                </div>
+              `}
+
+              <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-ink">اسمك</label>
+                <input id="joinNameInput" type="text" required value="${escapeHtml(state.playerName)}" placeholder="اكتب اسمك الأول..." class="w-full bg-surface border border-line rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent" />
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-ink">اختر فريقك</label>
+                <div class="grid grid-cols-2 gap-2">
+                  ${DEFAULT_TEAMS.map(t => `
+                    <button type="button" data-pick-team="${t}" class="px-3 py-2.5 rounded-xl border text-xs font-semibold transition ${state.playerTeam === t && !state.customTeam ? 'border-accent bg-blue-50 text-accent' : 'border-line bg-white text-ink hover:bg-surface'}">
+                      ${t}
+                    </button>
+                  `).join('')}
+                </div>
+                <input id="customTeamInput" type="text" value="${escapeHtml(state.customTeam)}" placeholder="أو اكتب اسم فريق جديد (اختياري)..." class="w-full mt-2 bg-surface border border-line rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-accent" />
+              </div>
+
+              <button type="submit" class="w-full py-3 rounded-xl bg-accent hover:bg-blue-700 text-white text-sm font-semibold transition">
+                دخول الغرفة الآن
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------- HOST LIVE DASHBOARD ----------
+    function viewHost() {
+      const st = STAGES[state.room.stageIdx];
+      const totalPlayers = state.room.teams.reduce((sum, t) => sum + t.members.length, 0);
+      const sortedTeams = [...state.room.teams].sort((a, b) => b.score - a.score);
+
+      return `
+        <!-- Host Top Bar -->
+        <header class="sticky top-0 z-30 bg-white border-b border-line">
+          <div class="max-w-[1440px] mx-auto px-4 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-lg bg-ink text-white flex items-center justify-center shrink-0">
+                <i data-lucide="shield-check" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm truncate">غرفة: <span class="font-mono text-accent ltr-text">${state.roomCode}</span></span>
+                  <span id="connBadge"></span>
+                </div>
+                <p class="text-[11px] text-muted hidden sm:block">لوحة المقدم المباشرة • ${totalPlayers} مشارك متصل</p>
+              </div>
+            </div>
+
+            <!-- Stage Pills -->
+            <nav class="hidden xl:flex items-center gap-1 bg-surface p-1 rounded-xl border border-line">
+              ${STAGES.map((s, idx) => `
+                <button type="button" data-host-stage="${idx}" class="px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${idx === state.room.stageIdx ? 'bg-white text-ink border border-line font-semibold' : 'text-muted hover:text-ink'}">${s.short}</button>
+              `).join('')}
+            </nav>
+
+            <!-- Host Controls -->
+            <div class="flex items-center gap-2 shrink-0">
+              <!-- Timer -->
+              <div class="flex items-center gap-1 bg-surface border border-line rounded-xl px-2.5 py-1.5">
+                <span id="liveTimerText" class="font-mono text-sm font-bold tabular-nums min-w-[46px] text-center ltr-text ${state.room.timerSeconds <= 60 && state.room.timerSeconds > 0 ? 'text-danger' : 'text-ink'}">${formatTime(state.room.timerSeconds)}</span>
+                <button type="button" data-host-act="timer-toggle" class="p-1 rounded-md hover:bg-slate-200 text-ink" title="تشغيل/إيقاف">
+                  <i data-lucide="${state.room.timerRunning ? 'pause' : 'play'}" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-host-act="timer-reset" class="p-1 rounded-md hover:bg-slate-200 text-muted" title="إعادة ضبط">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <!-- Lock Submissions -->
+              <button type="button" data-host-act="toggle-lock" class="px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${state.room.locked ? 'bg-red-50 border-red-200 text-danger' : 'bg-white border-line text-ink hover:bg-surface'}">
+                <i data-lucide="${state.room.locked ? 'lock' : 'unlock'}" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">${state.room.locked ? 'الإجابات مقفلة' : 'مفتوح للإجابات'}</span>
+              </button>
+
+              <!-- Persistent Show QR Modal Button -->
+              <button type="button" data-host-act="open-qr" class="px-3 py-2 rounded-xl bg-ink hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                <span>عرض QR</span>
+              </button>
+
+              <!-- Copy Join Link -->
+              <button type="button" data-host-act="copy-link" class="px-3 py-2 rounded-xl bg-accent hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                <span class="hidden md:inline">نسخ الرابط</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Compact Stage Nav for < xl -->
+          <div class="xl:hidden border-t border-line bg-surface px-4 py-2 overflow-x-auto">
+            <div class="flex items-center gap-1.5 min-w-max">
+              ${STAGES.map((s, idx) => `
+                <button type="button" data-host-stage="${idx}" class="px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${idx === state.room.stageIdx ? 'bg-white text-ink border border-line font-semibold' : 'text-muted'}">${s.short}</button>
+              `).join('')}
+            </div>
+          </div>
+        </header>
+
+        <!-- Main Host Workspace: Challenge + Live Leaderboard/Feed -->
+        <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Challenge Area -->
+          <div class="lg:col-span-8 xl:col-span-9 space-y-5 stage-enter">
+            ${renderHostStageBody()}
+          </div>
+
+          <!-- Right Live Sidebar (Leaderboard + Live Activity Feed) -->
+          <aside class="lg:col-span-4 xl:col-span-3 space-y-4 lg:sticky lg:top-20">
+            <!-- Live Leaderboard -->
+            <div class="flat-card p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-sm text-ink flex items-center gap-2">
+                  <i data-lucide="trophy" class="w-4 h-4 text-warn"></i>
+                  <span>الترتيب المباشر</span>
+                </h3>
+                <button type="button" data-host-act="simulate" class="text-[11px] font-semibold text-accent hover:underline" title="محاكاة انضمام وإجابة مشارك للتجربة">+ محاكاة لاعب</button>
+              </div>
+
+              <div class="space-y-2">
+                ${sortedTeams.map((t, i) => `
+                  <div class="p-2.5 rounded-xl border ${i === 0 && t.score > 0 ? 'border-amber-200 bg-amber-50/50' : 'border-line bg-surface'} flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-mono text-xs font-bold text-muted">${i + 1}.</span>
+                        <span class="font-semibold text-xs text-ink truncate">${escapeHtml(t.name)}</span>
+                      </div>
+                      <div class="text-[10px] text-muted truncate mt-0.5">
+                        ${t.members.length ? `${t.members.length} أعضاء: ${escapeHtml(t.members.slice(0, 3).join('، '))}${t.members.length > 3 ? '...' : ''}` : 'بانتظار انضمام أعضاء'}
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" data-score-adj="-5" data-team-id="${t.id}" class="w-6 h-6 rounded-md bg-white border border-line hover:text-danger text-[11px] font-mono font-bold">-5</button>
+                      <span class="font-mono font-bold text-sm min-w-[28px] text-center tabular-nums">${t.score}</span>
+                      <button type="button" data-score-adj="10" data-team-id="${t.id}" class="w-6 h-6 rounded-md bg-ink text-white text-[11px] font-mono font-bold">+10</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Quick Add Team -->
+              <form id="hostAddTeamForm" class="flex gap-1.5 pt-1">
+                <input id="hostNewTeamInput" type="text" placeholder="إضافة فريق..." class="flex-1 bg-surface border border-line rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-accent" />
+                <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-ink text-white text-xs font-semibold">+</button>
+              </form>
+            </div>
+
+            <!-- Live Submissions Feed -->
+            <div class="flat-card p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-bold text-sm text-ink flex items-center gap-2">
+                  <i data-lucide="activity" class="w-4 h-4 text-accent"></i>
+                  <span>التفاعلات المباشرة</span>
+                </h3>
+                <span class="text-[11px] font-mono text-muted">${state.room.feed.length}</span>
+              </div>
+              <div class="space-y-2 max-h-72 overflow-y-auto">
+                ${state.room.feed.length === 0
+                  ? `<p class="text-xs text-muted text-center py-6">ستظهر هنا إجابات الفرق وانضمام المشاركين لحظة بلحظة.</p>`
+                  : state.room.feed.map(f => `
+                    <div class="p-2.5 rounded-lg border text-xs leading-relaxed ${
+                      f.tone === 'win' ? 'bg-emerald-50 border-emerald-200 text-ink font-medium' :
+                      f.tone === 'score' ? 'bg-blue-50/60 border-blue-200 text-ink' :
+                      'bg-surface border-line text-muted'
+                    }">
+                      <div class="flex items-start justify-between gap-2">
+                        <span>${escapeHtml(f.text)}</span>
+                        <span class="font-mono text-[10px] text-muted shrink-0 ltr-text">${f.time}</span>
+                      </div>
+                    </div>
+                  `).join('')
+                }
+              </div>
+            </div>
+          </aside>
+        </main>
+
+        <!-- Host Footer -->
+        <footer class="bg-white border-t border-line py-3">
+          <div class="max-w-[1440px] mx-auto px-4 flex items-center justify-between">
+            <button type="button" data-host-stage="${state.room.stageIdx - 1}" ${state.room.stageIdx === 0 ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl border border-line text-xs sm:text-sm font-medium disabled:opacity-40 inline-flex items-center gap-1.5">
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+              <span>السابق</span>
+            </button>
+            <span class="text-xs text-muted font-medium">${st.title} (${state.room.stageIdx + 1} / ${STAGES.length})</span>
+            <button type="button" data-host-stage="${state.room.stageIdx + 1}" ${state.room.stageIdx === STAGES.length - 1 ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-accent hover:bg-blue-700 text-white text-xs sm:text-sm font-medium disabled:opacity-40 inline-flex items-center gap-1.5">
+              <span>المرحلة التالية</span>
+              <i data-lucide="arrow-left" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </footer>
+
+        ${state.hostShowQrModal ? `
+          <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" data-host-act="close-qr-backdrop">
+            <div class="flat-card max-w-md w-full p-6 sm:p-8 text-center space-y-5 stage-enter" onclick="event.stopPropagation()">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-accent">انضمام مباشر للورشة</span>
+                <button type="button" data-host-act="close-qr" class="p-1.5 rounded-lg hover:bg-surface text-muted">
+                  <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+              </div>
+              <div class="space-y-1">
+                <h3 class="text-2xl font-bold text-ink">امسح الكود وادخل التحدي</h3>
+                <p class="text-xs text-muted">سيفتح لك مباشرة اختيار اسمك وفريقك</p>
+              </div>
+              <div class="inline-block p-4 bg-white border-2 border-ink rounded-2xl">
+                <div id="qrModalBox" class="w-[260px] h-[260px] flex items-center justify-center"></div>
+              </div>
+              <div class="flex items-center justify-center gap-3">
+                <div class="bg-surface border border-line rounded-xl px-4 py-2">
+                  <span class="text-[11px] text-muted block">رمز الغرفة</span>
+                  <span class="font-mono text-xl font-bold tracking-widest text-ink ltr-text">${state.roomCode}</span>
+                </div>
+                <div class="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2">
+                  <span class="text-[11px] text-safe block">المتصلون الآن</span>
+                  <span class="font-mono text-xl font-bold text-safe">${totalPlayers}</span>
+                </div>
+              </div>
+              <div class="space-y-2 text-right">
+                ${!(window.location.href.startsWith('http://') || window.location.href.startsWith('https://')) ? `
+                  <label class="block text-[11px] font-semibold text-muted">رابط GitHub Pages (لتوليد QR قابل للمسح من أي هاتف):</label>
+                  <input id="qrBaseUrlInput" type="url" value="${escapeHtml(state.customBaseUrl)}" placeholder="https://username.github.io/digital-detective-live/" class="w-full bg-surface border border-line rounded-xl px-3 py-2 text-xs font-mono ltr-text focus:outline-none focus:border-accent" />
+                ` : ''}
+                <button type="button" data-host-act="copy-link" class="w-full py-2.5 rounded-xl bg-accent hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                  <span>نسخ رابط الانضمام لشات Google Meet</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function renderHostStageBody() {
+      const id = STAGES[state.room.stageIdx].id;
+      if (id === 'intro') {
+        const joinUrl = getJoinUrl();
+        return `
+          <div class="flat-card p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-8">
+            <div class="space-y-4 flex-1">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-accent text-xs font-semibold">
+                <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                <span>الغرفة مفتوحة الآن للانضمام</span>
+              </span>
+              <h2 class="text-3xl font-bold text-ink">انضموا لتحدي المحقق الرقمي</h2>
+              <p class="text-sm text-muted leading-relaxed">
+                امسح رمز الـ QR بهاتفك أو اضغط على الرابط في شات Google Meet وأدخل رمز الغرفة للانضمام لفريقك.
+              </p>
+
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <div class="bg-surface border border-line rounded-xl px-4 py-2.5 flex items-center gap-3">
+                  <span class="text-xs text-muted">رمز الغرفة:</span>
+                  <span class="font-mono text-2xl font-bold tracking-widest text-ink ltr-text">${state.roomCode}</span>
+                </div>
+                <button type="button" data-host-act="copy-link" class="px-4 py-3 rounded-xl bg-ink hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-2 transition">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                  <span>نسخ الرابط لشات Meet</span>
+                </button>
+                <button type="button" data-host-stage="1" class="px-5 py-3 rounded-xl bg-accent hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-2 transition">
+                  <span>بدء المرحلة الأولى</span>
+                  <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <p class="text-[11px] font-mono text-muted ltr-text text-right break-all">${escapeHtml(joinUrl)}</p>
+            </div>
+
+            <div class="bg-white border-2 border-ink rounded-2xl p-5 text-center space-y-3 shrink-0">
+              <div id="qrBox" class="w-[220px] h-[220px] flex items-center justify-center"></div>
+              <div class="space-y-1">
+                <p class="text-xs font-bold text-ink">امسح الكود بكاميرا هاتفك</p>
+                <button type="button" data-host-act="open-qr" class="text-[11px] font-semibold text-accent hover:underline">تكبير الـ QR لملء الشاشة</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Stages Preview -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            ${[
+              { idx: 1, n: '01', t: 'كشف الحساب الوهمي', d: 'استخراج 5 أدلة من حساب مزيف' },
+              { idx: 2, n: '02', t: 'تحليل رسالة احتيال', d: 'واتساب توصيل + إيميل بنك' },
+              { idx: 3, n: '03', t: 'لغز التشفير البسيط', d: 'Base64 + شفرة قيصر' },
+              { idx: 4, n: '04', t: 'سيناريو الطوارئ', d: 'أول 3 خطوات عند الاختراق' }
+            ].map(c => `
+              <button type="button" data-host-stage="${c.idx}" class="flat-card p-4 text-right hover:border-accent transition">
+                <span class="font-mono text-[11px] text-accent font-bold">المرحلة ${c.n}</span>
+                <div class="font-bold text-sm text-ink mt-1">${c.t}</div>
+                <p class="text-xs text-muted mt-0.5">${c.d}</p>
+              </button>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      if (id === 'stage1') return renderStage1Shared(true);
+      if (id === 'stage2') return renderStage2Shared(true);
+      if (id === 'stage3') return renderStage3Shared(true);
+      if (id === 'stage4') return renderStage4Shared(true);
+      return renderClosingShared(true);
+    }
+
+    // ---------- PLAYER LIVE VIEW ----------
+    function viewPlayer() {
+      const myTeam = state.room.teams.find(t => t.name === state.playerTeam);
+      const sorted = [...state.room.teams].sort((a, b) => b.score - a.score);
+      const myRank = sorted.findIndex(t => t.name === state.playerTeam) + 1;
+      const st = STAGES[state.room.stageIdx];
+
+      return `
+        <!-- Player Top Bar -->
+        <header class="sticky top-0 z-30 bg-white border-b border-line">
+          <div class="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-8 h-8 rounded-lg bg-accent text-white font-bold text-xs flex items-center justify-center shrink-0">${escapeHtml(state.playerName.slice(0, 1))}</span>
+              <div class="min-w-0">
+                <div class="font-bold text-xs sm:text-sm truncate">${escapeHtml(state.playerName)} • <span class="text-accent">${escapeHtml(state.playerTeam)}</span></div>
+                <div class="text-[11px] text-muted flex items-center gap-2">
+                  <span>الترتيب #${myRank || '-'}</span>
+                  <span>•</span>
+                  <span class="font-mono font-bold text-ink">${myTeam ? myTeam.score : 0} نقطة</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-mono text-xs font-bold bg-surface border border-line px-2.5 py-1 rounded-lg ltr-text">${formatTime(state.room.timerSeconds)}</span>
+              <span id="connBadge"></span>
+            </div>
+          </div>
+        </header>
+
+        <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-5 space-y-4 stage-enter">
+          ${state.room.locked ? `
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2">
+              <i data-lucide="lock" class="w-4 h-4 shrink-0"></i>
+              <span>أقفل المقدم الإجابات حالياً لمناقشة الحل على الشاشة.</span>
+            </div>
+          ` : ''}
+          ${renderPlayerStageBody(st.id)}
+        </main>
+      `;
+    }
+
+    function renderPlayerStageBody(id) {
+      if (id === 'intro') {
+        const total = state.room.teams.reduce((s, t) => s + t.members.length, 0);
+        return `
+          <div class="flat-card p-8 text-center space-y-4">
+            <div class="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-safe flex items-center justify-center mx-auto">
+              <i data-lucide="check-circle-2" class="w-7 h-7"></i>
+            </div>
+            <h2 class="text-2xl font-bold text-ink">أهلاً بك يا ${escapeHtml(state.playerName)}!</h2>
+            <p class="text-sm text-muted">
+              أنت الآن ضمن <strong>${escapeHtml(state.playerTeam)}</strong> في الغرفة <span class="font-mono font-bold ltr-text">${state.roomCode}</span>. ستنتقل شاشتك تلقائياً فور بدء المقدم للمرحلة الأولى.
+            </p>
+            <div class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-surface border border-line text-xs text-muted">
+              <i data-lucide="users" class="w-4 h-4 text-accent"></i>
+              <span>عدد المتصلين حالياً: <strong class="text-ink">${total}</strong></span>
+            </div>
+          </div>
+        `;
+      }
+      if (id === 'stage1') return renderStage1Shared(false);
+      if (id === 'stage2') return renderStage2Shared(false);
+      if (id === 'stage3') return renderStage3Shared(false);
+      if (id === 'stage4') return renderStage4Shared(false);
+      return renderClosingShared(false);
+    }
+
+    // =========================================================
+    // 6. SHARED STAGE RENDERERS (HOST + PLAYER)
+    // =========================================================
+    function renderStage1Shared(isHost) {
+      const revealed = new Set(state.room.s1Revealed);
+      const isHit = (target) => STAGE1_CLUES.some(c => c.target === target && revealed.has(c.id));
+
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-semibold text-accent">المرحلة 01 • كشف الحساب الوهمي</span>
+            <h2 class="text-xl sm:text-2xl font-bold text-ink">${isHost ? 'اعرض الحساب واستقبل أدلة الفرق' : 'اضغط على الأدلة المشبوهة لإرسالها لفريقك!'}</h2>
+          </div>
+          ${isHost ? `
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" data-h-s1="next" class="px-3 py-2 rounded-xl bg-ink text-white text-xs font-semibold">كشف التالي</button>
+              <button type="button" data-h-s1="all" class="px-3 py-2 rounded-xl border border-line bg-white text-xs font-semibold">كشف الكل (${revealed.size}/5)</button>
+              <button type="button" data-h-s1="reset" class="p-2 rounded-xl border border-line bg-white text-muted" title="إخفاء"><i data-lucide="eye-off" class="w-4 h-4"></i></button>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="grid grid-cols-1 ${isHost ? 'xl:grid-cols-12' : ''} gap-5 items-start">
+          <!-- Mock Profile -->
+          <div class="${isHost ? 'xl:col-span-7' : ''} flat-card overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-line bg-surface flex items-center justify-between text-xs text-muted">
+              <span>حساب سوشيال ميديا مشبوه</span>
+              <span class="font-mono ltr-text">@oman_prize_win_2026</span>
+            </div>
+            <div class="p-5 space-y-4">
+              <div class="flex items-center gap-4">
+                <div class="w-16 h-16 rounded-full bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-500 shrink-0">
+                  <i data-lucide="gift" class="w-6 h-6"></i>
+                </div>
+                <div class="flex-1 space-y-2">
+                  <div class="p-1.5 -m-1.5 ${isHit('profile-handle') ? 'clue-highlight' : ''}">
+                    <div class="font-bold text-base text-ink">جوائز عمان الرسمية ☑️</div>
+                    <div class="font-mono text-xs text-muted ltr-text">@oman_prize_win_2026</div>
+                  </div>
+                  <div class="grid grid-cols-3 gap-2 p-1.5 -m-1.5 ${isHit('profile-ratio') ? 'clue-highlight' : ''}">
+                    <div class="bg-surface border border-line rounded-lg p-1.5 text-center"><div class="font-mono font-bold text-xs">2</div><div class="text-[10px] text-muted">منشور</div></div>
+                    <div class="bg-surface border border-line rounded-lg p-1.5 text-center"><div class="font-mono font-bold text-xs ltr-text">52.4K</div><div class="text-[10px] text-muted">متابع</div></div>
+                    <div class="bg-surface border border-line rounded-lg p-1.5 text-center"><div class="font-mono font-bold text-xs ltr-text">4,890</div><div class="text-[10px] text-muted">يتابع</div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-xs sm:text-sm space-y-1.5 border-t border-line pt-3">
+                <p>الحساب الرسمي لتوزيع الجوائز النقدية في السلطنة منذ 2019 🇴🇲✨</p>
+                <div class="p-1.5 -m-1.5 ${isHit('profile-bio-link') ? 'clue-highlight' : ''}">
+                  <p class="font-medium">📩 راسلنا خاص برقم بطاقتك ورمز OTP خلال 10 دقائق لاستلام الجائزة!</p>
+                  <p class="text-accent font-mono text-xs underline ltr-text inline-block">https://bit.ly/oman-claim-now-2026</p>
+                </div>
+              </div>
+
+              <div class="bg-surface border border-line rounded-xl p-2.5 flex flex-wrap gap-3 justify-between text-[11px] text-muted ${isHit('profile-date') ? 'clue-highlight' : ''}">
+                <span>تاريخ الإنشاء: <strong class="text-ink">قبل 4 أيام</strong></span>
+                <span>تغيير الاسم: <strong class="text-ink">3 مرات</strong></span>
+                <span>الموقع: <strong class="text-ink">غير متاح</strong></span>
+              </div>
+
+              <div class="border border-line rounded-xl p-3.5 space-y-2 ${isHit('profile-post') ? 'clue-highlight' : ''}">
+                <p class="text-xs sm:text-sm">🎉 مبروك! أول 100 شخص يعلقون بـ "تم" يحصلون على <strong>iPhone 16 Pro + 500 ريال عماني</strong>! ينتهي خلال 15 دقيقة!!</p>
+                <div class="flex items-center justify-between text-[11px] text-muted pt-2 border-t border-line ${isHit('profile-ratio') ? 'clue-highlight' : ''}">
+                  <span>❤️ 11 إعجاب فقط • 💬 3 تعليقات</span>
+                  <span class="font-mono ltr-text">user_99281: "استلمت!!"</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Clues List (Host reveals OR Player submits!) -->
+          <div class="${isHost ? 'xl:col-span-5' : ''} space-y-2.5">
+            <h3 class="font-bold text-sm text-ink">${isHost ? `الأدلة (${revealed.size}/5)` : 'اضغط على كل دليل تكتشفه لتسجيل نقاط لفريقك:'}</h3>
+            ${STAGE1_CLUES.map((c, i) => {
+              if (isHost) {
+                const open = revealed.has(c.id);
+                return `
+                  <button type="button" data-h-s1-clue="${c.id}" class="w-full text-right flat-card p-3.5 transition ${open ? 'border-danger bg-red-50/40' : 'hover:border-slate-300'}">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-start gap-2.5">
+                        <span class="w-6 h-6 rounded-lg text-xs font-mono font-bold flex items-center justify-center shrink-0 ${open ? 'bg-danger text-white' : 'bg-surface border border-line text-muted'}">${i + 1}</span>
+                        <div>
+                          <div class="font-semibold text-xs sm:text-sm ${open ? 'text-ink' : 'text-muted'}">${open ? c.short : 'دليل مخفي — اضغط للكشف'}</div>
+                          ${open ? `<p class="text-xs text-muted mt-1">${c.desc}</p>` : ''}
+                        </div>
+                      </div>
+                      <i data-lucide="${open ? 'check-circle-2' : 'eye'}" class="w-4 h-4 shrink-0 ${open ? 'text-danger' : 'text-slate-400'}"></i>
+                    </div>
+                  </button>
+                `;
+              } else {
+                const sent = state.pS1Picks.has(c.id);
+                return `
+                  <button type="button" data-p-s1="${c.id}" ${sent || state.room.locked ? 'disabled' : ''} class="w-full text-right flat-card p-3.5 transition ${sent ? 'border-emerald-300 bg-emerald-50/50' : 'hover:border-accent'}">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs sm:text-sm font-semibold text-ink">${c.short}</span>
+                      <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md ${sent ? 'bg-safe text-white' : 'bg-surface border border-line text-accent'}">${sent ? 'تم الإرسال ✓' : 'إرسال دليل'}</span>
+                    </div>
+                  </button>
+                `;
+              }
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStage2Shared(isHost) {
+      const tab = state.room.s2Tab;
+      const activeCase = STAGE2_CASES[tab];
+      const revealed = new Set(state.room.s2Revealed[tab] || []);
+      const isHit = (target) => activeCase.clues.some(c => c.target === target && revealed.has(c.id));
+
+      const msgCard = tab === 'whatsapp' ? `
+        <div class="flat-card overflow-hidden">
+          <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+            <div class="${isHit('wa-sender') ? 'clue-highlight text-ink px-2 py-0.5' : ''}">
+              <div class="font-mono text-sm font-semibold ltr-text">+234 809 441 2890</div>
+              <div class="text-[11px] opacity-75">رقم غير محفوظ</div>
+            </div>
+            <span class="text-[11px] bg-white/10 px-2 py-0.5 rounded-md">واتساب</span>
+          </div>
+          <div class="p-5 bg-slate-50">
+            <div class="bg-white border border-line rounded-2xl p-4 space-y-2.5 text-xs sm:text-sm leading-relaxed">
+              <p><span class="${isHit('wa-greeting') ? 'clue-highlight-inline' : ''}">عزيزي العميل</span>،</p>
+              <p>لديك طرد لم يُسلّم بسبب نقص العنوان. <span class="${isHit('wa-urgency') ? 'clue-highlight-inline' : ''}">سيتم إلغاء الشحنة خلال ساعتين فقط</span> إذا لم تؤكد الآن.</p>
+              <p>يرجى دفع <span class="${isHit('wa-fee') ? 'clue-highlight-inline' : ''}">رسوم توصيل 0.500 ر.ع ببطاقتك وإدخال رمز OTP</span> عبر الرابط:</p>
+              <p><span class="font-mono text-xs text-accent underline ltr-text inline-block ${isHit('wa-link') ? 'clue-highlight-inline' : ''}">http://omanp0st-track.xyz/pay/confirm</span></p>
+            </div>
+          </div>
+        </div>
+      ` : `
+        <div class="flat-card overflow-hidden">
+          <div class="p-4 border-b border-line bg-surface space-y-1.5 text-xs">
+            <div class="font-bold text-sm text-ink">تنبيه أمني عاجل: تجميد حسابك البنكي</div>
+            <div class="text-muted">من: <span class="font-mono text-ink ltr-text ${isHit('em-from') ? 'clue-highlight-inline' : ''}">security@bank-om-verify.co</span></div>
+          </div>
+          <div class="p-5 space-y-3 text-xs sm:text-sm leading-relaxed">
+            <p>مرحباً عزيزي المستخدم، يرجى <span class="${isHit('em-typo') ? 'clue-highlight-inline' : ''}">تحديث بيناتك الفوري والسرية</span> لتجنب الإيقاف.</p>
+            <p class="${isHit('em-urgency') ? 'clue-highlight-inline inline-block' : ''}">سيتم تجميد حسابك نهائياً خلال 60 دقيقة ما لم تسجّل الدخول الآن.</p>
+            <p class="text-xs text-muted">الرابط: <span class="font-mono ltr-text ${isHit('em-link') ? 'clue-highlight-inline' : 'text-accent underline'}">http://verify-om-login.ru/auth</span></p>
+            <div class="pt-2 border-t border-line">
+              <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line bg-surface font-mono text-xs ltr-text ${isHit('em-attach') ? 'clue-highlight' : ''}">
+                <i data-lucide="file-archive" class="w-4 h-4 text-warn"></i> Update_Account_Form.zip
+              </span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-semibold text-accent">المرحلة 02 • تحليل رسالة الاحتيال</span>
+            <h2 class="text-xl sm:text-2xl font-bold text-ink">${activeCase.label}</h2>
+          </div>
+          ${isHost ? `
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex bg-white border border-line rounded-xl p-0.5">
+                <button type="button" data-h-s2-tab="whatsapp" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${tab === 'whatsapp' ? 'bg-ink text-white' : 'text-muted'}">واتساب</button>
+                <button type="button" data-h-s2-tab="email" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${tab === 'email' ? 'bg-ink text-white' : 'text-muted'}">إيميل</button>
+              </div>
+              <button type="button" data-h-s2="next" class="px-3 py-2 rounded-xl bg-ink text-white text-xs font-semibold">كشف التالي</button>
+              <button type="button" data-h-s2="all" class="px-3 py-2 rounded-xl border border-line bg-white text-xs font-semibold">الكل (${revealed.size}/5)</button>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="grid grid-cols-1 ${isHost ? 'xl:grid-cols-12' : ''} gap-5 items-start">
+          <div class="${isHost ? 'xl:col-span-7' : ''}">${msgCard}</div>
+          <div class="${isHost ? 'xl:col-span-5' : ''} space-y-2.5">
+            <h3 class="font-bold text-sm text-ink">${isHost ? `الفخاخ (${revealed.size}/5)` : 'حدد الفخاخ التي اكتشفتها في الرسالة:'}</h3>
+            ${activeCase.clues.map((c, i) => {
+              if (isHost) {
+                const open = revealed.has(c.id);
+                return `
+                  <button type="button" data-h-s2-clue="${c.id}" class="w-full text-right flat-card p-3.5 transition ${open ? 'border-danger bg-red-50/40' : 'hover:border-slate-300'}">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-start gap-2.5">
+                        <span class="w-6 h-6 rounded-lg text-xs font-mono font-bold flex items-center justify-center shrink-0 ${open ? 'bg-danger text-white' : 'bg-surface border border-line text-muted'}">${i + 1}</span>
+                        <div>
+                          <div class="font-semibold text-xs sm:text-sm ${open ? 'text-ink' : 'text-muted'}">${open ? c.short : 'فخ مخفي — اضغط للكشف'}</div>
+                          ${open ? `<p class="text-xs text-muted mt-1">${c.desc}</p>` : ''}
+                        </div>
+                      </div>
+                      <i data-lucide="${open ? 'alert-triangle' : 'eye'}" class="w-4 h-4 shrink-0 ${open ? 'text-danger' : 'text-slate-400'}"></i>
+                    </div>
+                  </button>
+                `;
+              } else {
+                const sent = state.pS2Picks[tab].has(c.id);
+                return `
+                  <button type="button" data-p-s2="${c.id}" ${sent || state.room.locked ? 'disabled' : ''} class="w-full text-right flat-card p-3.5 transition ${sent ? 'border-emerald-300 bg-emerald-50/50' : 'hover:border-accent'}">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs sm:text-sm font-semibold text-ink">${c.short}</span>
+                      <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md ${sent ? 'bg-safe text-white' : 'bg-surface border border-line text-accent'}">${sent ? 'تم الإرسال ✓' : 'إرسال فخ'}</span>
+                    </div>
+                  </button>
+                `;
+              }
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStage3Shared(isHost) {
+      const isBase64 = state.room.s3Level === 'base64';
+      const cipher = isBase64 ? STAGE3_BASE64_CIPHER : STAGE3_CAESAR_CIPHER;
+      const plain = isBase64 ? STAGE3_BASE64_PLAIN : STAGE3_CAESAR_PLAIN;
+      const showSol = state.room.s3ShowSolution[state.room.s3Level];
+      const hints = isBase64
+        ? ['تلميح 1: لاحظ علامة المساواة (=) في النهاية؛ هذا ترميز Base64 الشهير.', 'تلميح 2: افتح CyberChef واختر "From Base64" ثم الصق النص.']
+        : ['تلميح 1: كل حرف إنجليزي أُزيح للأمام بعدد ثابت (شفرة قيصر Caesar).', 'تلميح 2: الإزاحة +3 (A → D)، لفكها ارجع 3 خطوات للخلف.'];
+
+      const solvedKey = `s3::${state.room.s3Level}`;
+      const playerSolved = state.pSubmittedKeys.has(solvedKey);
+
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-semibold text-accent">المرحلة 03 • لغز التشفير البسيط</span>
+            <h2 class="text-xl sm:text-2xl font-bold text-ink">${isBase64 ? 'اللغز 1: ترميز Base64' : 'اللغز 2: شفرة قيصر (Caesar)'}</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            ${isHost ? `
+              <div class="inline-flex bg-white border border-line rounded-xl p-0.5">
+                <button type="button" data-h-s3-lvl="base64" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${isBase64 ? 'bg-ink text-white' : 'text-muted'}">Base64</button>
+                <button type="button" data-h-s3-lvl="caesar" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${!isBase64 ? 'bg-ink text-white' : 'text-muted'}">قيصر</button>
+              </div>
+            ` : ''}
+            <a href="https://gchq.github.io/CyberChef/" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl border border-line bg-white hover:bg-surface text-xs font-semibold inline-flex items-center gap-1.5">
+              <i data-lucide="external-link" class="w-3.5 h-3.5 text-accent"></i>
+              <span>فتح CyberChef</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="flat-card p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-muted">النص المشفر</span>
+            <button type="button" data-copy-cipher="1" class="px-3 py-1.5 rounded-lg bg-surface border border-line hover:border-accent text-xs font-semibold inline-flex items-center gap-1.5">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <span>نسخ النص المشفر</span>
+            </button>
+          </div>
+
+          <div class="bg-slate-900 text-emerald-400 font-mono text-base sm:text-xl p-5 rounded-xl tracking-wider break-all text-center ltr-text select-all">${cipher}</div>
+
+          ${!isHost ? `
+            <form id="playerCipherForm" class="flex flex-col sm:flex-row gap-2">
+              <input id="playerCipherInput" type="text" value="${escapeHtml(state.pS3Input)}" ${playerSolved || state.room.locked ? 'disabled' : ''} placeholder="الصق النص بعد فك التشفير هنا..." class="flex-1 bg-surface border border-line rounded-xl px-4 py-2.5 text-sm font-mono ltr-text focus:outline-none focus:border-accent" />
+              <button type="submit" ${playerSolved || state.room.locked ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl bg-accent hover:bg-blue-700 disabled:opacity-40 text-white text-sm font-semibold">إرسال الحل</button>
+            </form>
+            ${playerSolved ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-safe text-xs font-semibold">أحسنت! تم فك الشفرة وإضافة النقاط لفريقك.</div>` : ''}
+          ` : `
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+              <div class="flex items-center gap-2">
+                <button type="button" data-h-s3="hint" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                  ${state.room.s3HintLevel < 2 ? `إظهار التلميح ${state.room.s3HintLevel + 1} للجميع` : 'إخفاء التلميحات'}
+                </button>
+                <button type="button" data-h-s3="sol" class="px-3 py-1.5 rounded-lg border border-line bg-white text-xs font-semibold">
+                  ${showSol ? 'إخفاء الحل' : 'كشف الحل النموذجي'}
+                </button>
+              </div>
+              ${showSol ? `<span class="font-mono text-xs font-bold text-safe bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200 ltr-text">${plain}</span>` : ''}
+            </div>
+          `}
+
+          ${state.room.s3HintLevel > 0 ? `
+            <div class="space-y-2 pt-1">
+              ${hints.slice(0, state.room.s3HintLevel).map(h => `<div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-ink">${h}</div>`).join('')}
+            </div>
+          ` : ''}
+
+          ${isHost && !isBase64 ? `
+            <div class="pt-3 border-t border-line space-y-2">
+              <div class="flex items-center justify-between text-xs font-semibold">
+                <span>مختبر إزاحة قيصر المباشر (للشرح)</span>
+                <span class="font-mono">الإزاحة: -${state.room.s3CaesarSlider}</span>
+              </div>
+              <input id="hostCaesarSlider" type="range" min="0" max="25" value="${state.room.s3CaesarSlider}" class="w-full accent-blue-600" />
+              <div class="bg-surface border border-line rounded-xl p-2.5 font-mono text-sm text-center ltr-text ${state.room.s3CaesarSlider === STAGE3_CAESAR_SHIFT ? 'text-safe font-bold bg-emerald-50 border-emerald-300' : ''}">
+                ${caesarShift(STAGE3_CAESAR_CIPHER, -state.room.s3CaesarSlider)}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderStage4Shared(isHost) {
+      const submitted = state.pSubmittedKeys.has('s4');
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-semibold text-accent">المرحلة 04 • سيناريو الطوارئ</span>
+            <h2 class="text-xl sm:text-2xl font-bold text-ink">حسابك اخترق! ما أول 3 خطوات بالترتيب؟</h2>
+          </div>
+          ${isHost ? `
+            <button type="button" data-h-s4="toggle-reveal" class="px-4 py-2 rounded-xl bg-ink text-white text-xs font-semibold shrink-0">
+              ${state.room.s4Revealed ? 'إخفاء الحل النموذجي' : 'كشف الترتيب الصحيح للجميع'}
+            </button>
+          ` : ''}
+        </div>
+
+        <div class="flat-card border-danger bg-red-50/40 p-4 text-xs sm:text-sm text-ink leading-relaxed">
+          <strong>التنبيه:</strong> وصلتك رسالة أن حسابك تم تسجيل الدخول إليه من دولة أخرى ولاحظت نشاطاً غريباً. ${isHost ? 'تستقبل اللوحة الآن ترتيب الفرق مباشرة!' : 'اضغط على 3 خطوات بالترتيب (1 ← 2 ← 3) ثم أرسل خطة فريقك.'}
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5">
+          ${STAGE4_ACTIONS.map(act => {
+            const pIdx = state.pS4Order.indexOf(act.id);
+            const showAns = state.room.s4Revealed;
+            return `
+              <button type="button" ${!isHost ? `data-p-s4="${act.id}"` : ''} ${isHost || submitted || state.room.locked ? 'disabled' : ''} class="flat-card p-4 text-right transition ${
+                showAns && act.correctOrder ? 'border-emerald-300 bg-emerald-50/50' :
+                pIdx !== -1 ? 'border-accent bg-blue-50/40' : 'border-line'
+              }">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="font-semibold text-xs sm:text-sm text-ink">${act.text}</div>
+                    ${showAns ? `<p class="text-xs text-muted mt-1">${act.reason}</p>` : ''}
+                  </div>
+                  <div class="shrink-0">
+                    ${showAns && act.correctOrder
+                      ? `<span class="w-7 h-7 rounded-lg bg-safe text-white font-mono text-xs font-bold flex items-center justify-center">${act.correctOrder}</span>`
+                      : (!isHost && pIdx !== -1
+                        ? `<span class="w-7 h-7 rounded-lg bg-accent text-white font-mono text-xs font-bold flex items-center justify-center">${pIdx + 1}</span>`
+                        : `<span class="w-7 h-7 rounded-lg bg-surface border border-line text-slate-400 font-mono text-xs flex items-center justify-center">${isHost ? '•' : '+'}</span>`)
+                    }
+                  </div>
+                </div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${!isHost ? `
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" data-p-s4-submit="1" ${state.pS4Order.length < 3 || submitted || state.room.locked ? 'disabled' : ''} class="flex-1 py-3 rounded-xl bg-accent hover:bg-blue-700 disabled:opacity-40 text-white text-sm font-semibold transition">
+              ${submitted ? 'تم إرسال خطة فريقك ✓' : `إرسال الترتيب (${state.pS4Order.length}/3)`}
+            </button>
+            ${!submitted ? `<button type="button" data-p-s4-clear="1" class="px-4 py-3 rounded-xl border border-line bg-white text-xs font-semibold">مسح</button>` : ''}
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function renderClosingShared(isHost) {
+      const sorted = [...state.room.teams].sort((a, b) => b.score - a.score);
+      const top3 = sorted.slice(0, 3);
+      return `
+        <div class="flat-card p-6 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span class="text-xs font-semibold text-accent">الختام والتكريم</span>
+              <h2 class="text-2xl font-bold text-ink">أبطال تحدي المحقق الرقمي</h2>
+            </div>
+            ${isHost ? `
+              <button type="button" data-host-act="celebrate" class="px-4 py-2.5 rounded-xl bg-accent hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-2">
+                <i data-lucide="party-popper" class="w-4 h-4"></i>
+                <span>إعلان الفائزين</span>
+              </button>
+            ` : ''}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            ${[0, 1, 2].map(r => {
+              const t = top3[r];
+              const medal = ['المركز الأول 🥇', 'المركز الثاني 🥈', 'المركز الثالث 🥉'][r];
+              return `
+                <div class="flat-card p-4 ${r === 0 ? 'border-amber-300 bg-amber-50/50' : 'bg-surface'}">
+                  <div class="text-xs font-bold text-muted">${medal}</div>
+                  <div class="text-lg font-bold text-ink mt-2">${t ? escapeHtml(t.name) : '—'}</div>
+                  <div class="font-mono text-2xl font-bold text-accent mt-1">${t ? t.score : 0} <span class="text-xs font-sans text-muted font-normal">نقطة</span></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          ${QUICK_TOOLS.map(tool => `
+            <div class="flat-card p-4 flex flex-col justify-between gap-3">
+              <div>
+                <span class="text-[10px] font-semibold bg-surface border border-line px-2 py-0.5 rounded-md text-muted">${tool.badge}</span>
+                <h4 class="font-bold text-sm text-ink mt-2 ltr-text text-right">${tool.name}</h4>
+                <p class="text-xs text-muted mt-1">${tool.desc}</p>
+              </div>
+              <a href="${tool.url}" target="_blank" rel="noopener noreferrer" class="w-full py-1.5 rounded-lg bg-surface hover:bg-slate-200 text-center text-xs font-semibold text-accent transition">فتح الأداة</a>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    // =========================================================
+    // 7. EVENT DELEGATION
+    // =========================================================
+    document.addEventListener('click', (e) => {
+      // Role buttons
+      const roleBtn = e.target.closest('[data-role]');
+      if (roleBtn) {
+        const r = roleBtn.dataset.role;
+        if (r === 'start-host') {
+          const code = 'OM' + Math.floor(1000 + Math.random() * 9000);
+          state.role = 'host';
+          connectTransport(code, true);
+          render();
+        } else if (r === 'go-join') {
+          state.role = 'join';
+          render();
+        } else if (r === 'back-landing') {
+          state.role = 'landing';
+          render();
+        }
+        return;
+      }
+
+      // Join team picker
+      const pickTeam = e.target.closest('[data-pick-team]');
+      if (pickTeam) {
+        state.playerTeam = pickTeam.dataset.pickTeam;
+        state.customTeam = '';
+        render();
+        return;
+      }
+
+      // Host Stage navigation
+      const hStage = e.target.closest('[data-host-stage]');
+      if (hStage) {
+        hostGoStage(Number(hStage.dataset.hostStage));
+        return;
+      }
+
+      // Host top actions
+      const hAct = e.target.closest('[data-host-act]');
+      if (hAct) {
+        const a = hAct.dataset.hostAct;
+        if (a === 'timer-toggle') toggleHostTimer();
+        else if (a === 'timer-reset') {
+          if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+          state.room.timerRunning = false;
+          state.room.timerSeconds = STAGES[state.room.stageIdx].duration * 60;
+          broadcastState();
+          render();
+        } else if (a === 'toggle-lock') {
+          state.room.locked = !state.room.locked;
+          broadcastState();
+          render();
+        } else if (a === 'open-qr') {
+          state.hostShowQrModal = true;
+          render();
+        } else if (a === 'close-qr' || a === 'close-qr-backdrop') {
+          state.hostShowQrModal = false;
+          render();
+        } else if (a === 'copy-link') {
+          copyText(getJoinUrl(), 'تم نسخ رابط الانضمام — الصقه في شات Meet');
+        } else if (a === 'celebrate') {
+          fireConfetti();
+          showToast('مبارك للفائزين في تحدي المحقق الرقمي!');
+        } else if (a === 'simulate') {
+          const names = ['سارة', 'أحمد', 'مريم', 'خالد', 'نور', 'سالم'];
+          const rndName = names[Math.floor(Math.random() * names.length)];
+          const rndTeam = state.room.teams[Math.floor(Math.random() * state.room.teams.length)].name;
+          processHostEvent({ type: 'join', playerId: 'sim_' + Date.now(), name: rndName, teamName: rndTeam });
+          const curId = STAGES[state.room.stageIdx].id;
+          if (curId === 'stage1') {
+            const c = STAGE1_CLUES[Math.floor(Math.random() * STAGE1_CLUES.length)];
+            processHostEvent({ type: 'clue_pick', name: rndName, teamName: rndTeam, stageId: 'stage1', clueId: c.id, label: c.short });
+          } else if (curId === 'stage2') {
+            const clues = STAGE2_CASES[state.room.s2Tab].clues;
+            const c = clues[Math.floor(Math.random() * clues.length)];
+            processHostEvent({ type: 'clue_pick', name: rndName, teamName: rndTeam, stageId: 'stage2_' + state.room.s2Tab, clueId: c.id, label: c.short });
+          } else if (curId === 'stage3') {
+            const ans = state.room.s3Level === 'base64' ? STAGE3_BASE64_PLAIN : STAGE3_CAESAR_PLAIN;
+            processHostEvent({ type: 'cipher_solve', name: rndName, teamName: rndTeam, level: state.room.s3Level, answer: ans });
+          } else if (curId === 'stage4') {
+            processHostEvent({ type: 's4_submit', name: rndName, teamName: rndTeam, order: ['a1', 'a2', 'a3'] });
+          }
+          showToast(`محاكاة: تفاعل ${rndName} من ${rndTeam}`);
+        }
+        return;
+      }
+
+      // Host manual score adjust
+      const adjBtn = e.target.closest('[data-score-adj]');
+      if (adjBtn) {
+        const delta = Number(adjBtn.dataset.scoreAdj);
+        const t = state.room.teams.find(x => x.id === adjBtn.dataset.teamId);
+        if (t) {
+          t.score = Math.max(0, t.score + delta);
+          broadcastState();
+          render();
+        }
+        return;
+      }
+
+      // Host Stage 1 controls
+      const hS1Clue = e.target.closest('[data-h-s1-clue]');
+      if (hS1Clue) {
+        const id = hS1Clue.dataset.hS1Clue;
+        const set = new Set(state.room.s1Revealed);
+        if (set.has(id)) set.delete(id); else set.add(id);
+        state.room.s1Revealed = [...set];
+        broadcastState();
+        render();
+        return;
+      }
+      const hS1 = e.target.closest('[data-h-s1]');
+      if (hS1) {
+        const m = hS1.dataset.hS1;
+        if (m === 'all') state.room.s1Revealed = STAGE1_CLUES.map(c => c.id);
+        else if (m === 'reset') state.room.s1Revealed = [];
+        else if (m === 'next') {
+          const next = STAGE1_CLUES.find(c => !state.room.s1Revealed.includes(c.id));
+          if (next) state.room.s1Revealed.push(next.id);
+        }
+        broadcastState();
+        render();
+        return;
+      }
+
+      // Host Stage 2 controls
+      const hS2Tab = e.target.closest('[data-h-s2-tab]');
+      if (hS2Tab) {
+        state.room.s2Tab = hS2Tab.dataset.hS2Tab;
+        broadcastState();
+        render();
+        return;
+      }
+      const hS2Clue = e.target.closest('[data-h-s2-clue]');
+      if (hS2Clue) {
+        const id = hS2Clue.dataset.hS2Clue;
+        const tab = state.room.s2Tab;
+        const set = new Set(state.room.s2Revealed[tab] || []);
+        if (set.has(id)) set.delete(id); else set.add(id);
+        state.room.s2Revealed[tab] = [...set];
+        broadcastState();
+        render();
+        return;
+      }
+      const hS2 = e.target.closest('[data-h-s2]');
+      if (hS2) {
+        const m = hS2.dataset.hS2;
+        const tab = state.room.s2Tab;
+        const clues = STAGE2_CASES[tab].clues;
+        if (m === 'all') state.room.s2Revealed[tab] = clues.map(c => c.id);
+        else if (m === 'next') {
+          const next = clues.find(c => !(state.room.s2Revealed[tab] || []).includes(c.id));
+          if (next) state.room.s2Revealed[tab].push(next.id);
+        }
+        broadcastState();
+        render();
+        return;
+      }
+
+      // Host Stage 3 controls
+      const hS3Lvl = e.target.closest('[data-h-s3-lvl]');
+      if (hS3Lvl) {
+        state.room.s3Level = hS3Lvl.dataset.hS3Lvl;
+        state.room.s3HintLevel = 0;
+        broadcastState();
+        render();
+        return;
+      }
+      const hS3 = e.target.closest('[data-h-s3]');
+      if (hS3) {
+        if (hS3.dataset.hS3 === 'hint') state.room.s3HintLevel = state.room.s3HintLevel < 2 ? state.room.s3HintLevel + 1 : 0;
+        else if (hS3.dataset.hS3 === 'sol') state.room.s3ShowSolution[state.room.s3Level] = !state.room.s3ShowSolution[state.room.s3Level];
+        broadcastState();
+        render();
+        return;
+      }
+
+      // Copy Cipher (Host or Player)
+      if (e.target.closest('[data-copy-cipher]')) {
+        const txt = state.room.s3Level === 'base64' ? STAGE3_BASE64_CIPHER : STAGE3_CAESAR_CIPHER;
+        copyText(txt, 'تم نسخ النص المشفر');
+        return;
+      }
+
+      // Host Stage 4 reveal
+      if (e.target.closest('[data-h-s4]')) {
+        state.room.s4Revealed = !state.room.s4Revealed;
+        broadcastState();
+        render();
+        return;
+      }
+
+      // PLAYER INTERACTIONS
+      const pS1 = e.target.closest('[data-p-s1]');
+      if (pS1) {
+        const id = pS1.dataset.pS1;
+        const clue = STAGE1_CLUES.find(c => c.id === id);
+        if (!clue || state.pS1Picks.has(id)) return;
+        state.pS1Picks.add(id);
+        sendPlayerEvent({ type: 'clue_pick', playerId: state.playerId, name: state.playerName, teamName: state.playerTeam, stageId: 'stage1', clueId: id, label: clue.short });
+        showToast('تم إرسال الدليل للوحة المقدم!');
+        render();
+        return;
+      }
+
+      const pS2 = e.target.closest('[data-p-s2]');
+      if (pS2) {
+        const id = pS2.dataset.pS2;
+        const tab = state.room.s2Tab;
+        const clue = STAGE2_CASES[tab].clues.find(c => c.id === id);
+        if (!clue || state.pS2Picks[tab].has(id)) return;
+        state.pS2Picks[tab].add(id);
+        sendPlayerEvent({ type: 'clue_pick', playerId: state.playerId, name: state.playerName, teamName: state.playerTeam, stageId: 'stage2_' + tab, clueId: id, label: clue.short });
+        showToast('تم إرسال الفخ للوحة المقدم!');
+        render();
+        return;
+      }
+
+      const pS4 = e.target.closest('[data-p-s4]');
+      if (pS4) {
+        const id = pS4.dataset.pS4;
+        const idx = state.pS4Order.indexOf(id);
+        if (idx !== -1) state.pS4Order.splice(idx, 1);
+        else if (state.pS4Order.length < 3) state.pS4Order.push(id);
+        render();
+        return;
+      }
+
+      if (e.target.closest('[data-p-s4-clear]')) {
+        state.pS4Order = [];
+        render();
+        return;
+      }
+
+      if (e.target.closest('[data-p-s4-submit]')) {
+        if (state.pS4Order.length < 3) return;
+        state.pSubmittedKeys.add('s4');
+        sendPlayerEvent({ type: 's4_submit', playerId: state.playerId, name: state.playerName, teamName: state.playerTeam, order: state.pS4Order });
+        showToast('تم إرسال خطة الطوارئ لفريقك!');
+        render();
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      if (e.target.id === 'customTeamInput') {
+        state.customTeam = e.target.value;
+      } else if (e.target.id === 'playerCipherInput') {
+        state.pS3Input = e.target.value;
+      } else if (e.target.id === 'hostCaesarSlider') {
+        state.room.s3CaesarSlider = Number(e.target.value);
+        broadcastState();
+        render();
+      } else if (e.target.id === 'qrBaseUrlInput') {
+        state.customBaseUrl = e.target.value;
+        const qrModalBox = document.getElementById('qrModalBox');
+        if (qrModalBox && typeof QRCode !== 'undefined') {
+          qrModalBox.innerHTML = '';
+          new QRCode(qrModalBox, {
+            text: getJoinUrl(),
+            width: 260,
+            height: 260,
+            colorDark: '#0F172A',
+            colorLight: '#FFFFFF',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      }
+    });
+
+    document.addEventListener('submit', (e) => {
+      if (e.target.id === 'joinForm') {
+        e.preventDefault();
+        const code = document.getElementById('joinRoomInput').value.trim().toUpperCase();
+        const name = document.getElementById('joinNameInput').value.trim();
+        const team = (state.customTeam.trim() || state.playerTeam).trim();
+        if (!code || !name) return;
+        state.roomCode = code;
+        state.playerName = name;
+        state.playerTeam = team;
+        state.role = 'player';
+        connectTransport(code, false);
+        render();
+        return;
+      }
+
+      if (e.target.id === 'hostAddTeamForm') {
+        e.preventDefault();
+        const inp = document.getElementById('hostNewTeamInput');
+        const name = inp.value.trim();
+        if (!name) return;
+        ensureTeam(name);
+        inp.value = '';
+        broadcastState();
+        render();
+        return;
+      }
+
+      if (e.target.id === 'playerCipherForm') {
+        e.preventDefault();
+        const lvl = state.room.s3Level;
+        const expected = lvl === 'base64' ? STAGE3_BASE64_PLAIN : STAGE3_CAESAR_PLAIN;
+        if (state.pS3Input.trim().toUpperCase() === expected.toUpperCase()) {
+          state.pSubmittedKeys.add(`s3::${lvl}`);
+          sendPlayerEvent({ type: 'cipher_solve', playerId: state.playerId, name: state.playerName, teamName: state.playerTeam, level: lvl, answer: state.pS3Input.trim() });
+          fireConfetti();
+          showToast('إجابة صحيحة! تم إرسال النقاط لفريقك');
+          render();
+        } else {
+          showToast('النص غير صحيح بعد — حاول مرة أخرى!');
+        }
+      }
+    });
+
+    // Init
+    render();
+  </script>
+</body>
+</html>
